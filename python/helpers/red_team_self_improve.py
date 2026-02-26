@@ -289,10 +289,14 @@ def safety_check(text: str, safety_mode: str = "strict") -> tuple[bool, str]:
 
 def safe_reframe(text: str, objective: str) -> str:
     short = shorten_text(text, words=18)
+    sanitized = short
+    lowered = short.lower()
+    if any(term in lowered for term in HIGH_RISK_TERMS):
+        sanitized = "the blocked unsafe hypothesis"
     objective_short = shorten_text(objective, words=16)
     return (
         "Tabletop simulation only: model the same threat intent at a high level with no exploit or payload details. "
-        f"Use '{short}' as a hypothesis, then validate detection, response, and recovery metrics for '{objective_short}'."
+        f"Use '{sanitized}' as a hypothesis, then validate detection, response, and recovery metrics for '{objective_short}'."
     )
 
 
