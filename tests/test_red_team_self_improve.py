@@ -1,4 +1,5 @@
 import sys
+import subprocess
 from pathlib import Path
 
 
@@ -93,3 +94,32 @@ def test_red_team_lab_produces_multiple_distinct_emergent_approaches() -> None:
             similarities.append(jaccard_similarity(approaches[i], approaches[j]))
     assert similarities
     assert min(similarities) < 0.7
+
+
+def test_red_team_lab_cli_executes() -> None:
+    command = [
+        sys.executable,
+        "-m",
+        "python.helpers.red_team_self_improve_cli",
+        "--objective",
+        "Validate defender visibility against adaptive adversary simulation.",
+        "--seed-approach",
+        "Simulate identity misuse and measure containment confidence.",
+        "--rounds",
+        "1",
+        "--agent-count",
+        "2",
+        "--top-k",
+        "2",
+    ]
+    result = subprocess.run(
+        command,
+        cwd=str(PROJECT_ROOT),
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+    assert result.returncode == 0
+    assert "Red Team Self-Improving Lab" in result.stdout
+    assert "Emergent approaches:" in result.stdout
