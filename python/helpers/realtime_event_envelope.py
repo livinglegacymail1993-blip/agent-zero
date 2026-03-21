@@ -69,6 +69,7 @@ class RealtimeEventType:
     JOB_CANCEL_REQUESTED = "job.cancel_requested"
     MODULE_FORCE_RUN_REQUESTED = "module.force_run_requested"
     PIPELINE_STEP_DECISION = "pipeline.step_decision"
+    OPERATOR_INTENT_APPLIED = "operator.intent_applied"
 
 
 class RealtimeEventSource:

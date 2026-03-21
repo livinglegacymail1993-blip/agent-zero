@@ -112,6 +112,39 @@ async def emit_module_force_run_requested(
     )
 
 
+async def emit_operator_intent_applied(
+    *,
+    correlation_id: str,
+    applied_intent_type: str,
+    resolved_action: str,
+    current_stage: str,
+    last_stage_result: Any,
+    target_stage: str | None,
+    signal_id: str | None = None,
+) -> None:
+    payload: dict[str, Any] = {
+        "applied_intent": applied_intent_type,
+        "resolved_action": resolved_action,
+        "current_stage": current_stage,
+        "target_stage": target_stage,
+    }
+    if last_stage_result is not None:
+        if isinstance(last_stage_result, (dict, list, str, int, float, bool)):
+            payload["last_stage_result"] = last_stage_result
+        else:
+            payload["last_stage_result"] = str(last_stage_result)
+    await _emit(
+        event_type=RealtimeEventType.OPERATOR_INTENT_APPLIED,
+        entity_type=RealtimeEntityType.PIPELINE,
+        entity_id=correlation_id,
+        correlation_id=correlation_id,
+        pipeline_id=correlation_id,
+        parent_id=signal_id,
+        lifecycle_stage=RealtimeLifecycleStage.RUNNING,
+        payload=payload,
+    )
+
+
 async def emit_pipeline_step_decision(
     *,
     correlation_id: str,
