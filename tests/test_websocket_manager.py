@@ -12,6 +12,7 @@ PROJECT_ROOT = Path(__file__).resolve().parents[1]
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
+from python.helpers.realtime_event_envelope import build_realtime_event_envelope
 from python.helpers.websocket import ConnectionNotFoundError, WebSocketHandler, WebSocketResult
 from python.helpers.websocket_manager import (
     WebSocketManager,
@@ -859,15 +860,16 @@ async def test_emit_to_realtime_v1_emits_raw_payload_without_legacy_wrapper():
     manager = WebSocketManager(socketio, threading.RLock())
     await manager.handle_connect(NAMESPACE, "sid-rt")
 
-    env = {
-        "id": "00000000-0000-4000-8000-000000000001",
-        "type": "job.completed",
-        "timestamp": "2025-01-01T00:00:00.000Z",
-        "source": "execution_service",
-        "entity_type": "job",
-        "entity_id": "1",
-        "payload": {"x": 1},
-    }
+    env = build_realtime_event_envelope(
+        event_type="job.completed",
+        source="execution_service",
+        entity_type="job",
+        entity_id="1",
+        payload={"x": 1},
+        event_id="00000000-0000-4000-8000-000000000001",
+        timestamp="2025-01-01T00:00:00.000Z",
+        correlation_id="corr-test-1",
+    )
     await manager.emit_to(
         NAMESPACE,
         "sid-rt",
@@ -891,15 +893,16 @@ async def test_flush_buffer_preserves_realtime_v1_payload():
     await manager.handle_connect(NAMESPACE, "sid-rt2")
     await manager.handle_disconnect(NAMESPACE, "sid-rt2")
 
-    env = {
-        "id": "00000000-0000-4000-8000-000000000002",
-        "type": "signal.created",
-        "timestamp": "2025-01-01T00:00:00.000Z",
-        "source": "execution_service",
-        "entity_type": "signal",
-        "entity_id": "9",
-        "payload": {},
-    }
+    env = build_realtime_event_envelope(
+        event_type="signal.created",
+        source="execution_service",
+        entity_type="signal",
+        entity_id="9",
+        payload={},
+        event_id="00000000-0000-4000-8000-000000000002",
+        timestamp="2025-01-01T00:00:00.000Z",
+        correlation_id="corr-test-2",
+    )
     await manager.emit_to(
         NAMESPACE,
         "sid-rt2",

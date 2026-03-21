@@ -250,6 +250,10 @@ export function validateServerEnvelope(envelope) {
 /** Socket.IO event name for backend realtime v1 domain envelopes. */
 export const REALTIME_EVENT_NAME = "realtime_event";
 
+const _REALTIME_LIFECYCLE = new Set(["created", "queued", "running", "completed", "failed"]);
+const _REALTIME_PRIORITIES = new Set(["low", "medium", "high", "critical"]);
+const _REALTIME_ENTITY_TYPES = new Set(["job", "signal", "module", "pipeline"]);
+
 /**
  * @typedef {Object} RealtimeEventEnvelopeV1
  * @property {string} id
@@ -258,6 +262,10 @@ export const REALTIME_EVENT_NAME = "realtime_event";
  * @property {string} source
  * @property {string} entity_type
  * @property {string} entity_id
+ * @property {string} lifecycle_stage
+ * @property {string | null} parent_id
+ * @property {string} correlation_id
+ * @property {string} priority
  * @property {string=} pipeline_id
  * @property {Record<string, any>} payload
  */
@@ -297,12 +305,45 @@ export function validateRealtimeEventEnvelope(envelope) {
   if (typeof value.entity_type !== "string" || value.entity_type.trim().length === 0) {
     throw new Error("Realtime envelope missing entity_type");
   }
-  const entityType = value.entity_type.trim();
+  const entityTypeRaw = value.entity_type.trim().toLowerCase();
+  if (!_REALTIME_ENTITY_TYPES.has(entityTypeRaw)) {
+    throw new Error("Realtime envelope entity_type is invalid");
+  }
+  const entityType = entityTypeRaw;
 
   if (typeof value.entity_id !== "string" || value.entity_id.trim().length === 0) {
     throw new Error("Realtime envelope missing entity_id");
   }
   const entityId = value.entity_id.trim();
+
+  if (typeof value.lifecycle_stage !== "string" || value.lifecycle_stage.trim().length === 0) {
+    throw new Error("Realtime envelope missing lifecycle_stage");
+  }
+  const lifecycleStage = value.lifecycle_stage.trim().toLowerCase();
+  if (!_REALTIME_LIFECYCLE.has(lifecycleStage)) {
+    throw new Error("Realtime envelope lifecycle_stage is invalid");
+  }
+
+  let parentId = null;
+  if (value.parent_id != null) {
+    if (typeof value.parent_id !== "string" || value.parent_id.trim().length === 0) {
+      throw new Error("Realtime envelope parent_id must be a non-empty string when present");
+    }
+    parentId = value.parent_id.trim();
+  }
+
+  if (typeof value.correlation_id !== "string" || value.correlation_id.trim().length === 0) {
+    throw new Error("Realtime envelope missing correlation_id");
+  }
+  const correlationId = value.correlation_id.trim();
+
+  if (typeof value.priority !== "string" || value.priority.trim().length === 0) {
+    throw new Error("Realtime envelope missing priority");
+  }
+  const priority = value.priority.trim().toLowerCase();
+  if (!_REALTIME_PRIORITIES.has(priority)) {
+    throw new Error("Realtime envelope priority is invalid");
+  }
 
   let payload = value.payload;
   if (payload == null) {
@@ -319,6 +360,10 @@ export function validateRealtimeEventEnvelope(envelope) {
     source,
     entity_type: entityType,
     entity_id: entityId,
+    lifecycle_stage: lifecycleStage,
+    parent_id: parentId,
+    correlation_id: correlationId,
+    priority,
     payload: Object.freeze({ ...payload }),
   };
 

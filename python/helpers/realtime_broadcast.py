@@ -23,6 +23,12 @@ async def broadcast_realtime_v1(
     pipeline_id: str | None = None,
     exclude_sids: str | Iterable[str] | None = None,
     handler_id: str | None = None,
+    lifecycle_stage: str | None = None,
+    parent_id: str | None = None,
+    correlation_id: str | None = None,
+    priority: str | None = None,
+    event_id: str | None = None,
+    timestamp: str | None = None,
 ) -> None:
     """Broadcast a normalized realtime v1 envelope on the shared ``realtime_event`` channel."""
     envelope = build_realtime_event_envelope(
@@ -32,6 +38,12 @@ async def broadcast_realtime_v1(
         entity_id=entity_id,
         payload=payload,
         pipeline_id=pipeline_id,
+        event_id=event_id,
+        timestamp=timestamp,
+        lifecycle_stage=lifecycle_stage,
+        parent_id=parent_id,
+        correlation_id=correlation_id,
+        priority=priority,
     )
     await manager.broadcast(
         namespace,

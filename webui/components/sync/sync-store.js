@@ -468,6 +468,10 @@ const model = {
       source: envelope.source,
       entity_type: envelope.entity_type,
       entity_id: envelope.entity_id,
+      lifecycle_stage: envelope.lifecycle_stage,
+      parent_id: envelope.parent_id,
+      correlation_id: envelope.correlation_id,
+      priority: envelope.priority,
       pipeline_id: envelope.pipeline_id,
       payload:
         envelope.payload && typeof envelope.payload === "object" && !Array.isArray(envelope.payload)
