@@ -73,6 +73,12 @@ const model = {
   seqBase: 0,
   lastSeq: 0,
 
+  /** Ring buffer of recent normalized realtime v1 domain events (newest last). */
+  realtimeEvents: [],
+  /** Last event per ``type`` string for quick lookups. */
+  realtimeLastByType: {},
+  _realtimeRingMax: 200,
+
   _setMode(newMode, reason = "") {
     const oldMode = this.mode;
     if (oldMode === newMode) return;
@@ -305,6 +311,15 @@ const model = {
       });
       debug("[syncStore] subscribed to state_push");
 
+      await stateSocket.onRealtimeEvent((envelope) => {
+        try {
+          this._handleRealtimeEvent(envelope);
+        } catch (error) {
+          console.error("[syncStore] realtime_event handler failed:", error);
+        }
+      });
+      debug("[syncStore] subscribed to realtime_event");
+
       await stateSocket.on("server_restart", (envelope) => {
         // Avoid showing restart toast on the initial connect; prefer reconnect flows.
         if (this._lastConnectWasFirst) return;
@@ -441,6 +456,34 @@ const model = {
     });
 
     return await this.handshakePromise;
+  },
+
+  _handleRealtimeEvent(envelope) {
+    if (!envelope || typeof envelope !== "object") return;
+    const entry = {
+      receivedAt: new Date().toISOString(),
+      id: envelope.id,
+      type: envelope.type,
+      timestamp: envelope.timestamp,
+      source: envelope.source,
+      entity_type: envelope.entity_type,
+      entity_id: envelope.entity_id,
+      pipeline_id: envelope.pipeline_id,
+      payload:
+        envelope.payload && typeof envelope.payload === "object" && !Array.isArray(envelope.payload)
+          ? { ...envelope.payload }
+          : {},
+    };
+    const ring = Array.isArray(this.realtimeEvents) ? this.realtimeEvents : [];
+    ring.push(entry);
+    while (ring.length > this._realtimeRingMax) {
+      ring.shift();
+    }
+    this.realtimeEvents = ring;
+    this.realtimeLastByType = {
+      ...(this.realtimeLastByType || {}),
+      [entry.type]: entry,
+    };
   },
 
   async _handlePush(envelope) {

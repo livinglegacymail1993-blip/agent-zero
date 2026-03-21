@@ -247,6 +247,91 @@ export function validateServerEnvelope(envelope) {
   return Object.freeze(normalized);
 }
 
+/** Socket.IO event name for backend realtime v1 domain envelopes. */
+export const REALTIME_EVENT_NAME = "realtime_event";
+
+/**
+ * @typedef {Object} RealtimeEventEnvelopeV1
+ * @property {string} id
+ * @property {string} type
+ * @property {string} timestamp
+ * @property {string} source
+ * @property {string} entity_type
+ * @property {string} entity_id
+ * @property {string=} pipeline_id
+ * @property {Record<string, any>} payload
+ */
+
+/**
+ * Validate a realtime v1 domain envelope (not the legacy handler wrapper).
+ *
+ * @param {unknown} envelope
+ * @returns {Readonly<RealtimeEventEnvelopeV1>}
+ */
+export function validateRealtimeEventEnvelope(envelope) {
+  const value = assertPlainObject(envelope, "envelope");
+
+  const id = normalizeCorrelationId(value.id)?.trim();
+  if (!id) {
+    throw new Error("Realtime envelope missing id");
+  }
+
+  if (typeof value.type !== "string" || value.type.trim().length === 0) {
+    throw new Error("Realtime envelope missing type");
+  }
+  const eventType = value.type.trim();
+
+  if (typeof value.timestamp !== "string" || value.timestamp.trim().length === 0) {
+    throw new Error("Realtime envelope missing timestamp");
+  }
+  const timestamp = value.timestamp.trim();
+  if (Number.isNaN(Date.parse(timestamp))) {
+    throw new Error("Realtime envelope timestamp is invalid");
+  }
+
+  if (typeof value.source !== "string" || value.source.trim().length === 0) {
+    throw new Error("Realtime envelope missing source");
+  }
+  const source = value.source.trim();
+
+  if (typeof value.entity_type !== "string" || value.entity_type.trim().length === 0) {
+    throw new Error("Realtime envelope missing entity_type");
+  }
+  const entityType = value.entity_type.trim();
+
+  if (typeof value.entity_id !== "string" || value.entity_id.trim().length === 0) {
+    throw new Error("Realtime envelope missing entity_id");
+  }
+  const entityId = value.entity_id.trim();
+
+  let payload = value.payload;
+  if (payload == null) {
+    payload = {};
+  } else if (typeof payload !== "object" || Array.isArray(payload)) {
+    throw new Error("Realtime envelope payload must be a plain object");
+  }
+
+  /** @type {RealtimeEventEnvelopeV1} */
+  const normalized = {
+    id,
+    type: eventType,
+    timestamp,
+    source,
+    entity_type: entityType,
+    entity_id: entityId,
+    payload: Object.freeze({ ...payload }),
+  };
+
+  if (value.pipeline_id != null) {
+    if (typeof value.pipeline_id !== "string" || value.pipeline_id.trim().length === 0) {
+      throw new Error("Realtime envelope pipeline_id must be a non-empty string when present");
+    }
+    normalized.pipeline_id = value.pipeline_id.trim();
+  }
+
+  return Object.freeze(normalized);
+}
+
 class WebSocketClient {
   constructor(namespace = "/") {
     this.namespace = normalizeNamespace(namespace);
@@ -504,6 +589,53 @@ class WebSocketClient {
             cb(envelope);
           } catch (error) {
             console.error("WebSocket callback error:", error);
+          }
+        });
+      };
+
+      this.subscriptions.set(eventType, {
+        handler,
+        callbacks: new Set(),
+      });
+
+      this.socket.on(eventType, handler);
+    }
+
+    const entry = this.subscriptions.get(eventType);
+    entry.callbacks.add(callback);
+  }
+
+  /**
+   * Subscribe to normalized realtime v1 domain events ({@link REALTIME_EVENT_NAME}).
+   *
+   * @param {(envelope: Readonly<RealtimeEventEnvelopeV1>) => void} callback
+   */
+  async onRealtimeEvent(callback) {
+    if (typeof callback !== "function") {
+      throw new Error("Callback must be a function");
+    }
+
+    await this.connect();
+
+    const eventType = REALTIME_EVENT_NAME;
+    if (!this.subscriptions.has(eventType)) {
+      const handler = (payload) => {
+        const entry = this.subscriptions.get(eventType);
+        if (!entry) return;
+        let envelope;
+        try {
+          envelope = validateRealtimeEventEnvelope(payload);
+        } catch (error) {
+          console.error("WebSocket realtime envelope validation failed:", error);
+          this.invokeErrorCallbacks(error);
+          return;
+        }
+
+        entry.callbacks.forEach((cb) => {
+          try {
+            cb(envelope);
+          } catch (error) {
+            console.error("WebSocket realtime callback error:", error);
           }
         });
       };
