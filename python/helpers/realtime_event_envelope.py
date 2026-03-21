@@ -70,6 +70,7 @@ class RealtimeEventType:
     MODULE_FORCE_RUN_REQUESTED = "module.force_run_requested"
     PIPELINE_STEP_DECISION = "pipeline.step_decision"
     OPERATOR_INTENT_APPLIED = "operator.intent_applied"
+    PIPELINE_EXECUTION_DECISION = "pipeline.execution_decision"
 
 
 class RealtimeEventSource:

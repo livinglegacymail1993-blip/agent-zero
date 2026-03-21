@@ -14,6 +14,7 @@ _INTENT_PRECEDENCE: tuple[str, ...] = (
     "retry_stage",
     "skip_stage",
     "force_stage",
+    "pause_pipeline",
     "approve_stage",
 )
 
@@ -66,6 +67,8 @@ def _map_intent_to_action(intent_type: str) -> tuple[str, str]:
         return ("skip", "skip_stage")
     if intent_type == "force_stage":
         return ("force", "force_stage")
+    if intent_type == "pause_pipeline":
+        return ("pause", "pause_pipeline")
     if intent_type == "approve_stage":
         return ("continue", "approve_stage")
     return ("continue", "unrecognized_intent")
@@ -87,19 +90,30 @@ async def apply_operator_intents(
             "action": "continue" | "cancel" | "retry" | "skip" | "force" | "pause",
             "reason": str,
             "target_stage": str | None,
+            "tool_name": str | None,
         }
 
-    ``pause`` is reserved for future intents; it is not emitted by current intent types.
+    Intent ``pause_pipeline`` resolves to action ``pause`` (execution loop waits for new intents).
     Realtime ``operator.intent_applied`` is emitted when a recognized intent is consumed.
     """
     _ = db
     cid = (correlation_id or "").strip()
     if not cid:
-        return {"action": "continue", "reason": "missing_correlation_id", "target_stage": None}
+        return {
+            "action": "continue",
+            "reason": "missing_correlation_id",
+            "target_stage": None,
+            "tool_name": None,
+        }
 
     raw = take_intents(cid)
     if not raw:
-        return {"action": "continue", "reason": "no_operator_intents", "target_stage": None}
+        return {
+            "action": "continue",
+            "reason": "no_operator_intents",
+            "target_stage": None,
+            "tool_name": None,
+        }
 
     normalized = [_normalize_intent_record(x) for x in raw if isinstance(x, dict)]
     by_type: dict[str, dict[str, Any]] = {}
@@ -117,11 +131,21 @@ async def apply_operator_intents(
             break
 
     if chosen_type is None or chosen is None:
-        return {"action": "continue", "reason": "no_recognized_operator_intents", "target_stage": None}
+        return {
+            "action": "continue",
+            "reason": "no_recognized_operator_intents",
+            "target_stage": None,
+            "tool_name": None,
+        }
 
     action, reason_key = _map_intent_to_action(chosen_type)
     target_stage = _resolve_target_stage(chosen)
     reason = f"{reason_key}:current_stage={current_stage}"
+
+    tool_name: str | None = None
+    tn = chosen.get("tool_name")
+    if isinstance(tn, str) and tn.strip():
+        tool_name = tn.strip()
 
     sig = chosen.get("signal_id") if isinstance(chosen.get("signal_id"), str) else None
 
@@ -135,4 +159,9 @@ async def apply_operator_intents(
         signal_id=sig,
     )
 
-    return {"action": action, "reason": reason, "target_stage": target_stage}
+    return {
+        "action": action,
+        "reason": reason,
+        "target_stage": target_stage,
+        "tool_name": tool_name,
+    }

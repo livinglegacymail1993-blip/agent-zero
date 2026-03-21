@@ -20,6 +20,7 @@ def test_apply_missing_correlation_no_emit(mock_emit: AsyncMock) -> None:
     out = _run(apply_operator_intents(None, "", "s1", None))
     assert out["action"] == "continue"
     assert out["reason"] == "missing_correlation_id"
+    assert out.get("tool_name") is None
     mock_emit.assert_not_called()
 
 
@@ -102,3 +103,19 @@ def test_intents_consumed_even_when_unrecognized(mock_emit: AsyncMock) -> None:
     _run(apply_operator_intents(None, "c9", "s", {}))
     assert take_intents("c9") == []
     mock_emit.assert_not_called()
+
+
+@patch("python.helpers.apply_operator_intents.emit_operator_intent_applied", new_callable=AsyncMock)
+def test_pause_pipeline(mock_emit: AsyncMock) -> None:
+    record_intent("p1", {"type": "pause_pipeline"})
+    out = _run(apply_operator_intents(None, "p1", "s", {}))
+    assert out["action"] == "pause"
+    mock_emit.assert_awaited_once()
+
+
+@patch("python.helpers.apply_operator_intents.emit_operator_intent_applied", new_callable=AsyncMock)
+def test_tool_name_passed_through(mock_emit: AsyncMock) -> None:
+    record_intent("f1", {"type": "force_stage", "tool_name": "  code_exec  "})
+    out = _run(apply_operator_intents(None, "f1", "s", {}))
+    assert out["action"] == "force"
+    assert out["tool_name"] == "code_exec"

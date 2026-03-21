@@ -112,6 +112,42 @@ async def emit_module_force_run_requested(
     )
 
 
+async def emit_pipeline_execution_decision(
+    *,
+    correlation_id: str,
+    current_stage: str,
+    resolved_action: str,
+    reason: str,
+    signal_id: str | None = None,
+    extra: dict[str, Any] | None = None,
+) -> None:
+    """Emit how the execution layer resolved operator control for the current pipeline stage."""
+    manager = get_websocket_manager()
+    if manager is None:
+        return
+    payload: dict[str, Any] = {
+        "current_stage": current_stage,
+        "resolved_action": resolved_action,
+        "reason": reason,
+    }
+    if extra:
+        payload["extra"] = extra
+    await broadcast_realtime_v1(
+        manager,
+        namespace=REALTIME_BROADCAST_NAMESPACE,
+        event_type=RealtimeEventType.PIPELINE_EXECUTION_DECISION,
+        source=RealtimeEventSource.EXECUTION_SERVICE,
+        entity_type=RealtimeEntityType.PIPELINE,
+        entity_id=correlation_id,
+        payload=payload,
+        pipeline_id=correlation_id,
+        correlation_id=correlation_id,
+        parent_id=signal_id,
+        lifecycle_stage=RealtimeLifecycleStage.RUNNING,
+        priority=RealtimePriority.MEDIUM,
+    )
+
+
 async def emit_operator_intent_applied(
     *,
     correlation_id: str,
