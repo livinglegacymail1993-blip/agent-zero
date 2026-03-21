@@ -65,12 +65,17 @@ class RealtimeEventType:
     JOB_CREATED = "job.created"
     JOB_COMPLETED = "job.completed"
     MODULE_EXECUTED = "module.executed"
+    JOB_RETRY_REQUESTED = "job.retry_requested"
+    JOB_CANCEL_REQUESTED = "job.cancel_requested"
+    MODULE_FORCE_RUN_REQUESTED = "module.force_run_requested"
+    PIPELINE_STEP_DECISION = "pipeline.step_decision"
 
 
 class RealtimeEventSource:
     """Typical ``source`` values for realtime v1 envelopes."""
 
     EXECUTION_SERVICE = "execution_service"
+    OPERATOR = "operator"
 
 
 class _RealtimeEventCoreV1(TypedDict):
