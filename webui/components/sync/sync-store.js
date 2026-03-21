@@ -5,6 +5,7 @@ import {
   createEmptyRealtimePipelineState,
   reduceRealtimePipelineState,
 } from "/js/realtime-pipeline-reducer.js";
+import { computeOperatorAttention, countUrgentAttention } from "/js/operator-priority.js";
 import { applySnapshot, buildStateRequestPayload } from "/index.js";
 import { store as chatTopStore } from "/components/chat/top-section/chat-top-store.js";
 import { store as notificationStore } from "/components/notifications/notification-store.js";
@@ -83,6 +84,12 @@ const model = {
   realtimeLastByType: {},
   /** Derived: pipelines keyed by correlation_id with job buckets + module progress (fed by reducer). */
   realtimePipelineState: createEmptyRealtimePipelineState(),
+  /** Operator priority: what needs attention now (failed, stuck, high/critical signals). */
+  operatorAttention: [],
+  operatorAttentionUrgentCount: 0,
+  operatorAttentionPanelOpen: true,
+  stuckAfterSeconds: 120,
+  _attentionInterval: null,
   _realtimeRingMax: 200,
 
   _setMode(newMode, reason = "") {
@@ -336,6 +343,18 @@ const model = {
       debug("[syncStore] subscribed to server_restart");
 
       await this.sendStateRequest({ forceFull: true });
+
+      this._recomputeOperatorAttention();
+      if (this._attentionInterval) {
+        clearInterval(this._attentionInterval);
+      }
+      this._attentionInterval = setInterval(() => {
+        try {
+          this._recomputeOperatorAttention();
+        } catch (_err) {
+          /* no-op */
+        }
+      }, 4000);
     } catch (error) {
       console.error("[syncStore] init failed:", error);
       // Initialization failures often mean the socket can't connect; treat as disconnected.
@@ -495,6 +514,20 @@ const model = {
       [entry.type]: entry,
     };
     this.realtimePipelineState = reduceRealtimePipelineState(this.realtimePipelineState || createEmptyRealtimePipelineState(), entry);
+    this._recomputeOperatorAttention();
+  },
+
+  _recomputeOperatorAttention() {
+    const list = computeOperatorAttention(
+      {
+        realtimeEvents: this.realtimeEvents,
+        realtimePipelineState: this.realtimePipelineState,
+      },
+      Date.now(),
+      { stuckAfterSeconds: this.stuckAfterSeconds },
+    );
+    this.operatorAttention = list;
+    this.operatorAttentionUrgentCount = countUrgentAttention(list);
   },
 
   async _handlePush(envelope) {
