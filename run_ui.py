@@ -31,6 +31,7 @@ from starlette.routing import Mount
 from uvicorn.middleware.wsgi import WSGIMiddleware
 from python.helpers.websocket_manager import WebSocketManager
 from python.helpers.websocket_namespace_discovery import discover_websocket_namespaces
+from python.helpers import realtime_registry
 
 # disable logging
 import logging
@@ -78,6 +79,7 @@ socketio_server = socketio.AsyncServer(
 )
 
 websocket_manager = WebSocketManager(socketio_server, lock)
+realtime_registry.set_websocket_manager(websocket_manager)
 _settings = settings_helper.get_settings()
 settings_helper.set_runtime_settings_snapshot(_settings)
 websocket_manager.set_server_restart_broadcast(

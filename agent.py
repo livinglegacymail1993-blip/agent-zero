@@ -335,6 +335,11 @@ class LoopData:
         self.params_temporary: dict = {}
         self.params_persistent: dict = {}
         self.current_tool = None
+        # Pipeline / realtime: one correlation_id per monologue; signal -> job -> module chain
+        self.pipeline_correlation_id: str | None = None
+        self.pipeline_signal_id: str | None = None
+        self.pipeline_job_id: str | None = None
+        self.pipeline_module_seq: int = 0
 
         # override values with kwargs
         for key, value in kwargs.items():
@@ -911,6 +916,7 @@ class Agent:
                         "tool_execute_before",
                         tool_args=tool_args or {},
                         tool_name=tool_name,
+                        loop_data=self.loop_data,
                     )
 
                     response = await tool.execute(**tool_args)
@@ -918,7 +924,10 @@ class Agent:
 
                     # Allow extensions to postprocess tool response
                     await self.call_extensions(
-                        "tool_execute_after", response=response, tool_name=tool_name
+                        "tool_execute_after",
+                        response=response,
+                        tool_name=tool_name,
+                        loop_data=self.loop_data,
                     )
 
                     await tool.after_execution(response)
