@@ -1,6 +1,10 @@
 import { createStore } from "/js/AlpineStore.js";
 import { getNamespacedClient } from "/js/websocket.js";
 import { invalidateCsrfToken } from "/js/api.js";
+import {
+  createEmptyRealtimePipelineState,
+  reduceRealtimePipelineState,
+} from "/js/realtime-pipeline-reducer.js";
 import { applySnapshot, buildStateRequestPayload } from "/index.js";
 import { store as chatTopStore } from "/components/chat/top-section/chat-top-store.js";
 import { store as notificationStore } from "/components/notifications/notification-store.js";
@@ -77,6 +81,8 @@ const model = {
   realtimeEvents: [],
   /** Last event per ``type`` string for quick lookups. */
   realtimeLastByType: {},
+  /** Derived: pipelines keyed by correlation_id with job buckets + module progress (fed by reducer). */
+  realtimePipelineState: createEmptyRealtimePipelineState(),
   _realtimeRingMax: 200,
 
   _setMode(newMode, reason = "") {
@@ -488,6 +494,7 @@ const model = {
       ...(this.realtimeLastByType || {}),
       [entry.type]: entry,
     };
+    this.realtimePipelineState = reduceRealtimePipelineState(this.realtimePipelineState || createEmptyRealtimePipelineState(), entry);
   },
 
   async _handlePush(envelope) {
