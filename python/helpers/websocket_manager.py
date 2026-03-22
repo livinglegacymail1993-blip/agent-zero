@@ -6,7 +6,7 @@ import threading
 from collections import defaultdict, deque
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
-from typing import Any, Callable, Deque, Dict, Iterable, List, Optional, Set
+from typing import Any, Callable, Deque, Dict, Iterable, List, Literal, Optional, Set
 
 import socketio
 import uuid
@@ -32,6 +32,7 @@ class BufferedEvent:
     handler_id: str | None = None
     correlation_id: str | None = None
     timestamp: datetime = field(default_factory=_utcnow)
+    envelope_format: Literal["legacy", "realtime_v1"] = "legacy"
 
 
 @dataclass
@@ -919,12 +920,8 @@ class WebSocketManager:
         handler_id: str | None = None,
         correlation_id: str | None = None,
         diagnostic: bool = False,
+        envelope_format: Literal["legacy", "realtime_v1"] = "legacy",
     ) -> None:
-        envelope = self._wrap_envelope(
-            handler_id,
-            data,
-            correlation_id=correlation_id,
-        )
         delivered = False
         buffered = False
         identity: ConnectionIdentity = (namespace, sid)
@@ -932,6 +929,66 @@ class WebSocketManager:
         with self.lock:
             connected = identity in self.connections
             known = identity in self._known_sids or identity in self.buffers
+
+        if envelope_format == "realtime_v1":
+            wire_payload = dict(data)
+            buffer_correlation = str(uuid.uuid4())
+            if connected:
+                self._debug(
+                    "Emit realtime_v1 namespace=%s sid=%s event=%s id=%s type=%s source=%s"
+                    % (
+                        namespace,
+                        sid,
+                        event_type,
+                        wire_payload.get("id"),
+                        wire_payload.get("type"),
+                        wire_payload.get("source"),
+                    )
+                )
+                await self._run_on_dispatcher_loop(
+                    self.socketio.emit(
+                        event_type, wire_payload, to=sid, namespace=namespace
+                    )
+                )
+                delivered = True
+            else:
+                if not known:
+                    raise ConnectionNotFoundError(sid, namespace=namespace)
+                with self.lock:
+                    self._buffer_event(
+                        identity,
+                        event_type,
+                        data,
+                        handler_id,
+                        buffer_correlation,
+                        envelope_format=envelope_format,
+                    )
+                buffered = True
+
+            if not diagnostic:
+                await self._publish_diagnostic_event(
+                    lambda: {
+                        "kind": "outbound",
+                        "direction": "emit_to",
+                        "eventType": event_type,
+                        "namespace": namespace,
+                        "sid": sid,
+                        "correlationId": buffer_correlation,
+                        "handlerId": handler_id or self._identifier,
+                        "envelopeFormat": "realtime_v1",
+                        "timestamp": self._timestamp(),
+                        "delivered": delivered,
+                        "buffered": buffered,
+                        "payloadSummary": self._summarize_payload(data),
+                    }
+                )
+            return
+
+        envelope = self._wrap_envelope(
+            handler_id,
+            data,
+            correlation_id=correlation_id,
+        )
 
         if connected:
             self._debug(
@@ -959,6 +1016,7 @@ class WebSocketManager:
                     data,
                     handler_id,
                     envelope["correlationId"],
+                    envelope_format="legacy",
                 )
             buffered = True
 
@@ -989,6 +1047,7 @@ class WebSocketManager:
         handler_id: str | None = None,
         correlation_id: str | None = None,
         diagnostic: bool = False,
+        envelope_format: Literal["legacy", "realtime_v1"] = "legacy",
     ) -> None:
         excluded = self._normalize_sid_filter(exclude_sids)
 
@@ -1010,6 +1069,7 @@ class WebSocketManager:
                 handler_id=handler_id,
                 correlation_id=correlation_id,
                 diagnostic=diagnostic,
+                envelope_format=envelope_format,
             )
 
         if not diagnostic:
@@ -1047,6 +1107,8 @@ class WebSocketManager:
         data: dict[str, Any],
         handler_id: str | None,
         correlation_id: str | None,
+        *,
+        envelope_format: Literal["legacy", "realtime_v1"] = "legacy",
     ) -> None:
         namespace, sid = identity
         buffer = self.buffers[identity]
@@ -1056,6 +1118,7 @@ class WebSocketManager:
                 data=data,
                 handler_id=handler_id,
                 correlation_id=correlation_id,
+                envelope_format=envelope_format,
             )
         )
         while len(buffer) > BUFFER_MAX_SIZE:
@@ -1082,26 +1145,43 @@ class WebSocketManager:
                     f"Discarding expired buffered event '{event.event_type}' for sid {sid}"
                 )
                 continue
-            envelope = self._wrap_envelope(
-                event.handler_id,
-                event.data,
-                correlation_id=event.correlation_id,
-            )
-            self._debug(
-                "Flush to sid=%s event=%s eventId=%s correlationId=%s handlerId=%s"
-                % (
-                    sid,
-                    event.event_type,
-                    envelope.get("eventId"),
-                    envelope.get("correlationId"),
-                    envelope.get("handlerId"),
+            if event.envelope_format == "realtime_v1":
+                wire_payload = dict(event.data)
+                self._debug(
+                    "Flush realtime_v1 to sid=%s event=%s id=%s type=%s"
+                    % (
+                        sid,
+                        event.event_type,
+                        wire_payload.get("id"),
+                        wire_payload.get("type"),
+                    )
                 )
-            )
-            await self._run_on_dispatcher_loop(
-                self.socketio.emit(
-                    event.event_type, envelope, to=sid, namespace=namespace
+                await self._run_on_dispatcher_loop(
+                    self.socketio.emit(
+                        event.event_type, wire_payload, to=sid, namespace=namespace
+                    )
                 )
-            )
+            else:
+                envelope = self._wrap_envelope(
+                    event.handler_id,
+                    event.data,
+                    correlation_id=event.correlation_id,
+                )
+                self._debug(
+                    "Flush to sid=%s event=%s eventId=%s correlationId=%s handlerId=%s"
+                    % (
+                        sid,
+                        event.event_type,
+                        envelope.get("eventId"),
+                        envelope.get("correlationId"),
+                        envelope.get("handlerId"),
+                    )
+                )
+                await self._run_on_dispatcher_loop(
+                    self.socketio.emit(
+                        event.event_type, envelope, to=sid, namespace=namespace
+                    )
+                )
             delivered += 1
         if identity in self.buffers:
             self.buffers.pop(identity, None)

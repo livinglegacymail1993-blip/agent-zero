@@ -1,6 +1,11 @@
 import { createStore } from "/js/AlpineStore.js";
 import { getNamespacedClient } from "/js/websocket.js";
 import { invalidateCsrfToken } from "/js/api.js";
+import {
+  createEmptyRealtimePipelineState,
+  reduceRealtimePipelineState,
+} from "/js/realtime-pipeline-reducer.js";
+import { computeOperatorAttention, countUrgentAttention } from "/js/operator-priority.js";
 import { applySnapshot, buildStateRequestPayload } from "/index.js";
 import { store as chatTopStore } from "/components/chat/top-section/chat-top-store.js";
 import { store as notificationStore } from "/components/notifications/notification-store.js";
@@ -72,6 +77,20 @@ const model = {
   runtimeEpoch: null,
   seqBase: 0,
   lastSeq: 0,
+
+  /** Ring buffer of recent normalized realtime v1 domain events (newest last). */
+  realtimeEvents: [],
+  /** Last event per ``type`` string for quick lookups. */
+  realtimeLastByType: {},
+  /** Derived: pipelines keyed by correlation_id with job buckets + module progress (fed by reducer). */
+  realtimePipelineState: createEmptyRealtimePipelineState(),
+  /** Operator priority: what needs attention now (failed, stuck, high/critical signals). */
+  operatorAttention: [],
+  operatorAttentionUrgentCount: 0,
+  operatorAttentionPanelOpen: true,
+  stuckAfterSeconds: 120,
+  _attentionInterval: null,
+  _realtimeRingMax: 200,
 
   _setMode(newMode, reason = "") {
     const oldMode = this.mode;
@@ -305,6 +324,15 @@ const model = {
       });
       debug("[syncStore] subscribed to state_push");
 
+      await stateSocket.onRealtimeEvent((envelope) => {
+        try {
+          this._handleRealtimeEvent(envelope);
+        } catch (error) {
+          console.error("[syncStore] realtime_event handler failed:", error);
+        }
+      });
+      debug("[syncStore] subscribed to realtime_event");
+
       await stateSocket.on("server_restart", (envelope) => {
         // Avoid showing restart toast on the initial connect; prefer reconnect flows.
         if (this._lastConnectWasFirst) return;
@@ -315,6 +343,18 @@ const model = {
       debug("[syncStore] subscribed to server_restart");
 
       await this.sendStateRequest({ forceFull: true });
+
+      this._recomputeOperatorAttention();
+      if (this._attentionInterval) {
+        clearInterval(this._attentionInterval);
+      }
+      this._attentionInterval = setInterval(() => {
+        try {
+          this._recomputeOperatorAttention();
+        } catch (_err) {
+          /* no-op */
+        }
+      }, 4000);
     } catch (error) {
       console.error("[syncStore] init failed:", error);
       // Initialization failures often mean the socket can't connect; treat as disconnected.
@@ -441,6 +481,53 @@ const model = {
     });
 
     return await this.handshakePromise;
+  },
+
+  _handleRealtimeEvent(envelope) {
+    if (!envelope || typeof envelope !== "object") return;
+    const entry = {
+      receivedAt: new Date().toISOString(),
+      id: envelope.id,
+      type: envelope.type,
+      timestamp: envelope.timestamp,
+      source: envelope.source,
+      entity_type: envelope.entity_type,
+      entity_id: envelope.entity_id,
+      lifecycle_stage: envelope.lifecycle_stage,
+      parent_id: envelope.parent_id,
+      correlation_id: envelope.correlation_id,
+      priority: envelope.priority,
+      pipeline_id: envelope.pipeline_id,
+      payload:
+        envelope.payload && typeof envelope.payload === "object" && !Array.isArray(envelope.payload)
+          ? { ...envelope.payload }
+          : {},
+    };
+    const ring = Array.isArray(this.realtimeEvents) ? this.realtimeEvents : [];
+    ring.push(entry);
+    while (ring.length > this._realtimeRingMax) {
+      ring.shift();
+    }
+    this.realtimeEvents = ring;
+    this.realtimeLastByType = {
+      ...(this.realtimeLastByType || {}),
+      [entry.type]: entry,
+    };
+    this.realtimePipelineState = reduceRealtimePipelineState(this.realtimePipelineState || createEmptyRealtimePipelineState(), entry);
+    this._recomputeOperatorAttention();
+  },
+
+  _recomputeOperatorAttention() {
+    const list = computeOperatorAttention(
+      {
+        realtimeEvents: this.realtimeEvents,
+        realtimePipelineState: this.realtimePipelineState,
+      },
+      Date.now(),
+      { stuckAfterSeconds: this.stuckAfterSeconds },
+    );
+    this.operatorAttention = list;
+    this.operatorAttentionUrgentCount = countUrgentAttention(list);
   },
 
   async _handlePush(envelope) {

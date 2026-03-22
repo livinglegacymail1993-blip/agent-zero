@@ -1,0 +1,157 @@
+<div class="pipeline-viz" x-data x-show="$store.sync">
+  <script type="module">
+    import { store as _syncStore } from "/components/sync/sync-store.js";
+    import { store as _pipelineVizStore } from "/components/sync/pipeline-viz-store.js";
+    void _syncStore;
+    void _pipelineVizStore;
+  </script>
+
+  <div
+    class="pipeline-viz__inner"
+    x-create="$store.sync.init()"
+    x-every-second="$store.sync && $store.sync.realtimeEvents && $store.sync.realtimeEvents.length"
+  >
+    <div class="pipeline-viz__title">Pipelines</div>
+
+    <template x-if="$store.pipelineViz.operatorError">
+      <div class="pipeline-viz__operator-err" x-text="$store.pipelineViz.operatorError"></div>
+    </template>
+
+    <template x-if="$store.pipelineViz.pipelineIds().length === 0">
+      <div class="pipeline-viz__empty">No pipeline activity yet (connect and run an agent turn).</div>
+    </template>
+
+    <template x-for="cid in $store.pipelineViz.pipelineIds()" :key="cid">
+        <div class="pipeline-viz__row" @click="$store.pipelineViz.openPipelineDetail(cid)">
+          <div class="pipeline-viz__row-head">
+            <div class="pipeline-viz__row-meta">
+              <span x-text="$store.pipelineViz.shortId(cid)"></span>
+              <span style="opacity: 0.7">· signal → job → modules → result</span>
+            </div>
+            <div class="pipeline-viz__actions" @click.stop>
+              <button
+                type="button"
+                class="btn btn-slim pipeline-viz__btn"
+                :disabled="!$store.pipelineViz.canRetry(cid) || $store.pipelineViz.operatorBusy"
+                title="Retry failed job"
+                @click="$store.pipelineViz.retryFailedJob(cid)"
+              >
+                Retry
+              </button>
+              <button
+                type="button"
+                class="btn btn-slim pipeline-viz__btn"
+                :disabled="!$store.pipelineViz.canCancel(cid) || $store.pipelineViz.operatorBusy"
+                title="Cancel running or queued job"
+                @click="$store.pipelineViz.cancelRunningJob(cid)"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                class="btn btn-slim pipeline-viz__btn"
+                :disabled="!$store.pipelineViz.canForceModule(cid) || $store.pipelineViz.operatorBusy"
+                title="Force-run a module (optional tool name)"
+                @click="$store.pipelineViz.forceRunModule(cid)"
+              >
+                Force module
+              </button>
+              <button
+                type="button"
+                class="btn btn-slim pipeline-viz__btn"
+                :disabled="$store.pipelineViz.operatorBusy"
+                title="Approve gated step (placeholder step id)"
+                @click="$store.pipelineViz.pipelineStepDecision(cid, 'approve')"
+              >
+                Approve
+              </button>
+              <button
+                type="button"
+                class="btn btn-slim pipeline-viz__btn"
+                :disabled="$store.pipelineViz.operatorBusy"
+                title="Reject gated step (placeholder step id)"
+                @click="$store.pipelineViz.pipelineStepDecision(cid, 'reject')"
+              >
+                Reject
+              </button>
+            </div>
+          </div>
+        <div class="pipeline-viz__flow">
+          <template x-for="(node, idx) in $store.pipelineViz.nodesFor(cid)" :key="node.key">
+            <div class="pipeline-viz__seg">
+              <span class="pipeline-viz__connector" x-show="idx > 0">→</span>
+              <div class="pipeline-viz__node">
+                <div class="pipeline-viz__node-label" x-text="node.label"></div>
+                <div class="pipeline-viz__node-meta">
+                  <span
+                    class="pipeline-viz__status"
+                    :class="$store.pipelineViz.statusClass(node.status)"
+                    x-text="node.status"
+                  ></span>
+                  <span x-text="$store.pipelineViz.formatShortTs(node.timestamp)"></span>
+                  <span x-text="$store.pipelineViz.formatDuration(node.durationMs)"></span>
+                </div>
+              </div>
+            </div>
+          </template>
+        </div>
+      </div>
+    </template>
+  </div>
+
+  <div
+    class="pipeline-viz__detail-backdrop"
+    x-show="$store.pipelineViz.detailOpen"
+    x-cloak
+    @click.self="$store.pipelineViz.closeDetail()"
+    @keydown.escape.window="$store.pipelineViz.closeDetail()"
+  >
+    <div class="pipeline-viz__detail-panel" @click.stop>
+      <div class="pipeline-viz__detail-head">
+        <div>
+          <h3>Execution timeline</h3>
+          <div
+            style="font-size: 0.75rem; color: var(--color-text-muted); font-family: monospace; word-break: break-all"
+            x-text="$store.pipelineViz.selectedCorrelationId"
+          ></div>
+        </div>
+        <button type="button" class="btn pipeline-viz__detail-close" @click="$store.pipelineViz.closeDetail()">
+          Close
+        </button>
+      </div>
+
+      <template x-if="$store.pipelineViz.timelineFor($store.pipelineViz.selectedCorrelationId).length === 0">
+        <div class="pipeline-viz__empty" style="padding: 0.5rem 0">No events recorded for this pipeline.</div>
+      </template>
+      <table class="pipeline-viz__timeline" x-show="$store.pipelineViz.timelineFor($store.pipelineViz.selectedCorrelationId).length > 0">
+        <thead>
+          <tr>
+            <th>Time</th>
+            <th>Event</th>
+            <th>Entity</th>
+            <th>Details</th>
+          </tr>
+        </thead>
+        <tbody>
+          <template
+            x-for="ev in $store.pipelineViz.timelineFor($store.pipelineViz.selectedCorrelationId)"
+            :key="ev.id ? ev.id : (ev.timestamp || '') + (ev.type || '')"
+          >
+            <tr>
+              <td x-text="$store.pipelineViz.formatShortTs(ev.timestamp || ev.receivedAt)"></td>
+              <td><code x-text="ev.type || '—'"></code></td>
+              <td>
+                <code
+                  x-text="(ev.entity_type || '—') + (ev.entity_id ? ':' + $store.pipelineViz.shortId(ev.entity_id) : '')"
+                ></code>
+              </td>
+              <td>
+                <code style="white-space: pre-wrap; word-break: break-word" x-text="ev.payload && Object.keys(ev.payload).length ? JSON.stringify(ev.payload) : '—'"></code>
+              </td>
+            </tr>
+          </template>
+        </tbody>
+      </table>
+    </div>
+  </div>
+</div>

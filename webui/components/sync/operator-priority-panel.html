@@ -1,0 +1,49 @@
+<div class="operator-priority" x-data x-show="$store.sync">
+  <script type="module">
+    import "/components/sync/sync-store.js";
+    import "/components/sync/pipeline-viz-store.js";
+  </script>
+
+  <div
+    class="operator-priority__bar"
+    role="button"
+    tabindex="0"
+    @keydown.enter="$store.sync.operatorAttentionPanelOpen = !$store.sync.operatorAttentionPanelOpen"
+    @click="$store.sync.operatorAttentionPanelOpen = !$store.sync.operatorAttentionPanelOpen"
+  >
+    <span class="operator-priority__title">
+      What needs attention right now
+      <span
+        class="operator-priority__dot"
+        :class="{ 'operator-priority__dot--alert': $store.sync.operatorAttentionUrgentCount > 0 }"
+      ></span>
+    </span>
+    <span
+      class="operator-priority__badge"
+      x-show="$store.sync.operatorAttention && $store.sync.operatorAttention.length > 0"
+      x-text="$store.sync.operatorAttention.length"
+    ></span>
+    <span class="operator-priority__chev" x-text="$store.sync.operatorAttentionPanelOpen ? '▼' : '▶'"></span>
+  </div>
+
+  <div class="operator-priority__panel" x-show="$store.sync.operatorAttentionPanelOpen">
+    <template x-if="!$store.sync.operatorAttention || $store.sync.operatorAttention.length === 0">
+      <div class="operator-priority__none">Nothing needs attention right now.</div>
+    </template>
+
+    <template x-for="item in $store.sync.operatorAttention" :key="(item.kind || '') + (item.correlation_id || '') + (item.job_id || '')">
+      <div
+        class="operator-priority__item"
+        :class="'operator-priority__item--rank-' + (item.rank != null ? item.rank : 9)"
+        @click="$store.pipelineViz.openPipelineDetail(item.correlation_id)"
+      >
+        <div class="operator-priority__item-label" x-text="item.label"></div>
+        <div class="operator-priority__item-meta">
+          <span x-text="$store.pipelineViz.shortId(item.correlation_id)"></span>
+          <span x-show="item.detail"> · </span>
+          <span x-text="item.detail"></span>
+        </div>
+      </div>
+    </template>
+  </div>
+</div>

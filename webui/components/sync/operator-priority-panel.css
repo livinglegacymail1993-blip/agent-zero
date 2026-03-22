@@ -1,0 +1,130 @@
+.operator-priority {
+  width: 100%;
+  background: linear-gradient(180deg, rgba(207, 102, 121, 0.12) 0%, var(--color-panel) 100%);
+  border-bottom: 1px solid var(--color-border);
+  font-size: 0.8rem;
+}
+
+.operator-priority__bar {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.35rem 0.75rem;
+  cursor: pointer;
+  user-select: none;
+}
+
+.operator-priority__bar:hover {
+  background: rgba(255, 255, 255, 0.04);
+}
+
+.operator-priority__title {
+  font-weight: 700;
+  font-size: 0.78rem;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--color-message-text);
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.operator-priority__dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--color-secondary);
+  flex-shrink: 0;
+}
+
+.operator-priority__dot--alert {
+  background: var(--color-error-text);
+  box-shadow: 0 0 0 2px rgba(231, 35, 35, 0.35);
+  animation: operatorPulse 1.5s ease-in-out infinite;
+}
+
+@keyframes operatorPulse {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.45;
+  }
+}
+
+.operator-priority__badge {
+  min-width: 1.25rem;
+  height: 1.25rem;
+  padding: 0 0.35rem;
+  border-radius: 999px;
+  background: var(--color-highlight);
+  color: #fff;
+  font-size: 0.68rem;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.operator-priority__chev {
+  margin-left: auto;
+  opacity: 0.6;
+  font-size: 0.7rem;
+}
+
+.operator-priority__panel {
+  padding: 0 0.75rem 0.5rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+
+.operator-priority__none {
+  padding: 0.35rem 0;
+  color: var(--color-text-muted);
+  font-size: 0.78rem;
+}
+
+.operator-priority__item {
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+  padding: 0.4rem 0.5rem;
+  border-radius: 6px;
+  border: 1px solid var(--color-border);
+  background: var(--color-message-bg);
+  cursor: pointer;
+}
+
+.operator-priority__item:hover {
+  border-color: var(--color-highlight);
+}
+
+.operator-priority__item--rank-0 {
+  border-color: rgba(231, 35, 35, 0.65);
+}
+
+.operator-priority__item--rank-1 {
+  border-color: rgba(231, 120, 35, 0.55);
+}
+
+.operator-priority__item--rank-2 {
+  border-color: rgba(240, 160, 0, 0.45);
+}
+
+.operator-priority__item--rank-3 {
+  border-color: var(--color-border);
+}
+
+.operator-priority__item-label {
+  font-weight: 600;
+  color: var(--color-message-text);
+}
+
+.operator-priority__item-meta {
+  font-size: 0.72rem;
+  color: var(--color-text-muted);
+  font-family: "Roboto Mono", monospace;
+  word-break: break-all;
+}

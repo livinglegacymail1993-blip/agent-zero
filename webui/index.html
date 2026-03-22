@@ -17,6 +17,8 @@
     <link rel="stylesheet" href="css/scheduler-datepicker.css">
     <link rel="stylesheet" href="css/scheduler.css">
     <link rel="stylesheet" href="css/notification.css">
+    <link rel="stylesheet" href="components/sync/operator-priority-panel.css">
+    <link rel="stylesheet" href="components/sync/pipeline-viz.css">
     <link rel="stylesheet" href="css/buttons.css">
     <link rel="stylesheet" href="css/tables.css">
 
@@ -89,6 +91,11 @@
 
             <!-- top section with time, status etc. -->
             <x-component path="chat/top-section/chat-top.html"></x-component>
+
+            <div x-show="!$store.welcomeStore || !$store.welcomeStore.isVisible">
+              <x-component path="sync/operator-priority-panel.html"></x-component>
+              <x-component path="sync/pipeline-viz.html"></x-component>
+            </div>
 
             <!-- Welcome Screen Component -->
             <div x-data x-show="$store.welcomeStore && $store.welcomeStore.isVisible">

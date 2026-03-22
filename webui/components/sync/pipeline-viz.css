@@ -1,0 +1,234 @@
+.pipeline-viz {
+  width: 100%;
+  background: var(--color-panel);
+  border-bottom: 1px solid var(--color-border);
+  font-size: 0.8rem;
+}
+
+.pipeline-viz__inner {
+  padding: 0.35rem 0.75rem 0.5rem;
+  max-width: 100%;
+}
+
+.pipeline-viz__title {
+  font-size: 0.7rem;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--color-text-muted);
+  margin-bottom: 0.35rem;
+}
+
+.pipeline-viz__operator-err {
+  font-size: 0.75rem;
+  color: var(--color-error-text);
+  margin-bottom: 0.35rem;
+}
+
+.pipeline-viz__row-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.5rem;
+  width: 100%;
+}
+
+.pipeline-viz__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+  align-items: center;
+}
+
+.pipeline-viz__btn {
+  font-size: 0.68rem !important;
+  padding: 0.15rem 0.45rem !important;
+  line-height: 1.2 !important;
+}
+
+.pipeline-viz__btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.pipeline-viz__empty {
+  color: var(--color-text-muted);
+  padding: 0.25rem 0;
+}
+
+.pipeline-viz__row {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  padding: 0.4rem 0.35rem;
+  margin-bottom: 0.35rem;
+  border-radius: 6px;
+  cursor: pointer;
+  border: 1px solid transparent;
+}
+
+.pipeline-viz__row:hover {
+  background: var(--color-chat-background);
+  border-color: var(--color-border);
+}
+
+.pipeline-viz__row-meta {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  color: var(--color-text-muted);
+  font-family: "Roboto Mono", monospace;
+  font-size: 0.72rem;
+}
+
+.pipeline-viz__flow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: stretch;
+  gap: 0.15rem 0.25rem;
+}
+
+.pipeline-viz__seg {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+}
+
+.pipeline-viz__connector {
+  color: var(--color-text-muted);
+  user-select: none;
+  font-size: 0.85rem;
+}
+
+.pipeline-viz__node {
+  border: 1px solid var(--color-border);
+  border-radius: 6px;
+  padding: 0.25rem 0.45rem;
+  min-width: 4.5rem;
+  max-width: 10rem;
+  background: var(--color-message-bg);
+}
+
+.pipeline-viz__node-label {
+  font-weight: 600;
+  color: var(--color-message-text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.pipeline-viz__node-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 0.1rem;
+  margin-top: 0.15rem;
+  font-size: 0.68rem;
+  color: var(--color-text-muted);
+  line-height: 1.2;
+}
+
+.pipeline-viz__status {
+  display: inline-block;
+  font-size: 0.65rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+}
+
+.pipeline-viz__status--queued {
+  color: var(--color-warning-text);
+}
+
+.pipeline-viz__status--running {
+  color: var(--color-highlight);
+}
+
+.pipeline-viz__status--done {
+  color: #5cdb95;
+}
+
+.pipeline-viz__status--failed {
+  color: var(--color-error-text);
+}
+
+.pipeline-viz__status--muted {
+  color: var(--color-text-muted);
+}
+
+.pipeline-viz__detail-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.55);
+  z-index: 2000;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  padding: 1rem;
+}
+
+.pipeline-viz__detail-panel {
+  width: min(720px, 100%);
+  max-height: min(70vh, 520px);
+  overflow: auto;
+  background: var(--color-panel);
+  border: 1px solid var(--color-border);
+  border-radius: 10px;
+  padding: 1rem;
+  box-shadow: 0 8px 32px rgba(0, 0, 0, 0.35);
+}
+
+.pipeline-viz__detail-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 0.75rem;
+  margin-bottom: 0.75rem;
+}
+
+.pipeline-viz__detail-head h3 {
+  margin: 0;
+  font-size: 1rem;
+  font-weight: 600;
+}
+
+.pipeline-viz__detail-close {
+  flex-shrink: 0;
+}
+
+.pipeline-viz__timeline {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.78rem;
+}
+
+.pipeline-viz__timeline th,
+.pipeline-viz__timeline td {
+  border-bottom: 1px solid var(--color-border);
+  padding: 0.35rem 0.4rem;
+  text-align: left;
+  vertical-align: top;
+}
+
+.pipeline-viz__timeline th {
+  color: var(--color-text-muted);
+  font-weight: 600;
+  font-size: 0.7rem;
+  text-transform: uppercase;
+}
+
+.pipeline-viz__timeline code {
+  font-family: "Roboto Mono", monospace;
+  font-size: 0.72rem;
+  word-break: break-all;
+}
+
+@media (max-width: 640px) {
+  .pipeline-viz__flow {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+
+  .pipeline-viz__connector {
+    display: none;
+  }
+}

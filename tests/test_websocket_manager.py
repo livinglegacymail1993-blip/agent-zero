@@ -12,6 +12,7 @@ PROJECT_ROOT = Path(__file__).resolve().parents[1]
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
+from python.helpers.realtime_event_envelope import build_realtime_event_envelope
 from python.helpers.websocket import ConnectionNotFoundError, WebSocketHandler, WebSocketResult
 from python.helpers.websocket_manager import (
     WebSocketManager,
@@ -851,3 +852,69 @@ async def test_lifecycle_events_broadcast(monkeypatch):
     events = [call.args[1] for call in broadcast_mock.await_args_list]
     assert LIFECYCLE_CONNECT_EVENT in events
     assert LIFECYCLE_DISCONNECT_EVENT in events
+
+
+@pytest.mark.asyncio
+async def test_emit_to_realtime_v1_emits_raw_payload_without_legacy_wrapper():
+    socketio = FakeSocketIOServer()
+    manager = WebSocketManager(socketio, threading.RLock())
+    await manager.handle_connect(NAMESPACE, "sid-rt")
+
+    env = build_realtime_event_envelope(
+        event_type="job.completed",
+        source="execution_service",
+        entity_type="job",
+        entity_id="1",
+        payload={"x": 1},
+        event_id="00000000-0000-4000-8000-000000000001",
+        timestamp="2025-01-01T00:00:00.000Z",
+        correlation_id="corr-test-1",
+    )
+    await manager.emit_to(
+        NAMESPACE,
+        "sid-rt",
+        "realtime_event",
+        env,
+        envelope_format="realtime_v1",
+    )
+
+    socketio.emit.assert_awaited_once()
+    args, kwargs = socketio.emit.await_args_list[0]
+    assert args[0] == "realtime_event"
+    assert args[1] == env
+    assert "handlerId" not in args[1]
+    assert kwargs == {"to": "sid-rt", "namespace": NAMESPACE}
+
+
+@pytest.mark.asyncio
+async def test_flush_buffer_preserves_realtime_v1_payload():
+    socketio = FakeSocketIOServer()
+    manager = WebSocketManager(socketio, threading.RLock())
+    await manager.handle_connect(NAMESPACE, "sid-rt2")
+    await manager.handle_disconnect(NAMESPACE, "sid-rt2")
+
+    env = build_realtime_event_envelope(
+        event_type="signal.created",
+        source="execution_service",
+        entity_type="signal",
+        entity_id="9",
+        payload={},
+        event_id="00000000-0000-4000-8000-000000000002",
+        timestamp="2025-01-01T00:00:00.000Z",
+        correlation_id="corr-test-2",
+    )
+    await manager.emit_to(
+        NAMESPACE,
+        "sid-rt2",
+        "realtime_event",
+        env,
+        envelope_format="realtime_v1",
+    )
+
+    await manager.handle_connect(NAMESPACE, "sid-rt2")
+
+    assert len(socketio.emit.await_args_list) == 1
+    args, kwargs = socketio.emit.await_args_list[0]
+    assert args[0] == "realtime_event"
+    assert args[1] == env
+    assert kwargs == {"to": "sid-rt2", "namespace": NAMESPACE}

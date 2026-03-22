@@ -335,6 +335,14 @@ class LoopData:
         self.params_temporary: dict = {}
         self.params_persistent: dict = {}
         self.current_tool = None
+        # Pipeline / realtime: one correlation_id per monologue; signal -> job -> module chain
+        self.pipeline_correlation_id: str | None = None
+        self.pipeline_signal_id: str | None = None
+        self.pipeline_job_id: str | None = None
+        self.pipeline_module_seq: int = 0
+        self.pipeline_cancelled: bool = False
+        self.pipeline_last_stage_result: Any = None
+        self.pipeline_bypass_validation: bool = False
 
         # override values with kwargs
         for key, value in kwargs.items():
@@ -398,6 +406,14 @@ class Agent:
                     self.loop_data.iteration += 1
                     self.loop_data.params_temporary = {}  # clear temporary params
 
+                    stage_id = f"message_loop:{self.loop_data.iteration}"
+                    gate = await self._pipeline_operator_stage_gate(stage_id)
+                    if gate == "exit_monologue":
+                        return
+                    if gate == "retry":
+                        continue
+                    skip_iteration = gate == "skip_body"
+
                     # call message_loop_start extensions
                     await self.call_extensions(
                         "message_loop_start", loop_data=self.loop_data
@@ -405,93 +421,101 @@ class Agent:
                     await self.handle_intervention()
 
                     try:
-                        # prepare LLM chain (model, system, history)
-                        prompt = await self.prepare_prompt(loop_data=self.loop_data)
+                        if skip_iteration:
+                            error_retries = 0
+                        else:
+                            # prepare LLM chain (model, system, history)
+                            prompt = await self.prepare_prompt(loop_data=self.loop_data)
 
-                        # call before_main_llm_call extensions
-                        await self.call_extensions(
-                            "before_main_llm_call", loop_data=self.loop_data
-                        )
-                        await self.handle_intervention()
-
-
-                        async def reasoning_callback(chunk: str, full: str):
-                            await self.handle_intervention()
-                            if chunk == full:
-                                printer.print("Reasoning: ")  # start of reasoning
-                            # Pass chunk and full data to extensions for processing
-                            stream_data = {"chunk": chunk, "full": full}
+                            # call before_main_llm_call extensions
                             await self.call_extensions(
-                                "reasoning_stream_chunk",
-                                loop_data=self.loop_data,
-                                stream_data=stream_data,
+                                "before_main_llm_call", loop_data=self.loop_data
                             )
-                            # Stream masked chunk after extensions processed it
-                            if stream_data.get("chunk"):
-                                printer.stream(stream_data["chunk"])
-                            # Use the potentially modified full text for downstream processing
-                            await self.handle_reasoning_stream(stream_data["full"])
-
-                        async def stream_callback(chunk: str, full: str):
                             await self.handle_intervention()
-                            # output the agent response stream
-                            if chunk == full:
-                                printer.print("Response: ")  # start of response
-                            # Pass chunk and full data to extensions for processing
-                            stream_data = {"chunk": chunk, "full": full}
+
+                            async def reasoning_callback(chunk: str, full: str):
+                                await self.handle_intervention()
+                                if chunk == full:
+                                    printer.print("Reasoning: ")  # start of reasoning
+                                # Pass chunk and full data to extensions for processing
+                                stream_data = {"chunk": chunk, "full": full}
+                                await self.call_extensions(
+                                    "reasoning_stream_chunk",
+                                    loop_data=self.loop_data,
+                                    stream_data=stream_data,
+                                )
+                                # Stream masked chunk after extensions processed it
+                                if stream_data.get("chunk"):
+                                    printer.stream(stream_data["chunk"])
+                                # Use the potentially modified full text for downstream processing
+                                await self.handle_reasoning_stream(stream_data["full"])
+
+                            async def stream_callback(chunk: str, full: str):
+                                await self.handle_intervention()
+                                # output the agent response stream
+                                if chunk == full:
+                                    printer.print("Response: ")  # start of response
+                                # Pass chunk and full data to extensions for processing
+                                stream_data = {"chunk": chunk, "full": full}
+                                await self.call_extensions(
+                                    "response_stream_chunk",
+                                    loop_data=self.loop_data,
+                                    stream_data=stream_data,
+                                )
+                                # Stream masked chunk after extensions processed it
+                                if stream_data.get("chunk"):
+                                    printer.stream(stream_data["chunk"])
+                                # Use the potentially modified full text for downstream processing
+                                await self.handle_response_stream(stream_data["full"])
+
+                            # call main LLM
+                            agent_response, _reasoning = await self.call_chat_model(
+                                messages=prompt,
+                                response_callback=stream_callback,
+                                reasoning_callback=reasoning_callback,
+                            )
+                            await self.handle_intervention(agent_response)
+
+                            # Notify extensions to finalize their stream filters
                             await self.call_extensions(
-                                "response_stream_chunk",
-                                loop_data=self.loop_data,
-                                stream_data=stream_data,
+                                "reasoning_stream_end", loop_data=self.loop_data
                             )
-                            # Stream masked chunk after extensions processed it
-                            if stream_data.get("chunk"):
-                                printer.stream(stream_data["chunk"])
-                            # Use the potentially modified full text for downstream processing
-                            await self.handle_response_stream(stream_data["full"])
+                            await self.handle_intervention(agent_response)
 
-                        # call main LLM
-                        agent_response, _reasoning = await self.call_chat_model(
-                            messages=prompt,
-                            response_callback=stream_callback,
-                            reasoning_callback=reasoning_callback,
-                        )
-                        await self.handle_intervention(agent_response)
-
-                        # Notify extensions to finalize their stream filters
-                        await self.call_extensions(
-                            "reasoning_stream_end", loop_data=self.loop_data
-                        )
-                        await self.handle_intervention(agent_response)
-
-                        await self.call_extensions(
-                            "response_stream_end", loop_data=self.loop_data
-                        )
-
-                        await self.handle_intervention(agent_response)
-
-                        if (
-                            self.loop_data.last_response == agent_response
-                        ):  # if assistant_response is the same as last message in history, let him know
-                            # Append the assistant's response to the history
-                            self.hist_add_ai_response(agent_response)
-                            # Append warning message to the history
-                            warning_msg = self.read_prompt("fw.msg_repeat.md")
-                            self.hist_add_warning(message=warning_msg)
-                            PrintStyle(font_color="orange", padding=True).print(
-                                warning_msg
+                            await self.call_extensions(
+                                "response_stream_end", loop_data=self.loop_data
                             )
-                            self.context.log.log(type="warning", content=warning_msg)
 
-                        else:  # otherwise proceed with tool
-                            # Append the assistant's response to the history
-                            self.hist_add_ai_response(agent_response)
-                            # process tools requested in agent message
-                            tools_result = await self.process_tools(agent_response)
-                            if tools_result:  # final response of message loop available
-                                return tools_result  # break the execution if the task is done
+                            await self.handle_intervention(agent_response)
 
-                        error_retries = 0  # reset retry counter on successful iteration
+                            if (
+                                self.loop_data.last_response == agent_response
+                            ):  # if assistant_response is the same as last message in history, let him know
+                                # Append the assistant's response to the history
+                                self.hist_add_ai_response(agent_response)
+                                # Append warning message to the history
+                                warning_msg = self.read_prompt("fw.msg_repeat.md")
+                                self.hist_add_warning(message=warning_msg)
+                                PrintStyle(font_color="orange", padding=True).print(
+                                    warning_msg
+                                )
+                                self.context.log.log(type="warning", content=warning_msg)
+
+                            else:  # otherwise proceed with tool
+                                # Append the assistant's response to the history
+                                self.hist_add_ai_response(agent_response)
+                                # process tools requested in agent message
+                                tools_result = await self.process_tools(agent_response)
+                                if tools_result:  # final response of message loop available
+                                    return tools_result  # break the execution if the task is done
+
+                            error_retries = 0  # reset retry counter on successful iteration
+
+                            self.loop_data.pipeline_last_stage_result = {
+                                "stage": stage_id,
+                                "iteration": self.loop_data.iteration,
+                                "ok": True,
+                            }
 
                     # exceptions inside message loop:
                     except InterventionException as e:
@@ -511,6 +535,7 @@ class Agent:
                         )
 
                     finally:
+                        self.loop_data.pipeline_bypass_validation = False
                         # call message_loop_end extensions
                         if self.context.task and self.context.task.is_alive(): # don't call extensions post mortem
                             await self.call_extensions(
@@ -531,6 +556,75 @@ class Agent:
                 # call monologue_end extensions
                 if self.context.task and self.context.task.is_alive(): # don't call extensions post mortem
                     await self.call_extensions("monologue_end", loop_data=self.loop_data)  # type: ignore
+
+    async def _emit_pipeline_execution_decision(
+        self, stage_id: str, ctrl: dict[str, Any]
+    ) -> None:
+        from python.helpers.operator_realtime_emit import emit_pipeline_execution_decision
+
+        cid = self.loop_data.pipeline_correlation_id
+        if not cid or not isinstance(cid, str):
+            return
+        sig = (
+            self.loop_data.pipeline_signal_id
+            if isinstance(self.loop_data.pipeline_signal_id, str)
+            else None
+        )
+        extra: dict[str, Any] = {}
+        ts = ctrl.get("target_stage")
+        if ts is not None:
+            extra["target_stage"] = ts
+        tn = ctrl.get("tool_name")
+        if tn is not None:
+            extra["tool_name"] = tn
+        await emit_pipeline_execution_decision(
+            correlation_id=cid,
+            current_stage=stage_id,
+            resolved_action=str(ctrl.get("action", "continue")),
+            reason=str(ctrl.get("reason", "")),
+            signal_id=sig,
+            extra=extra or None,
+        )
+
+    async def _pipeline_operator_stage_gate(self, stage_id: str) -> str:
+        """Run ``apply_operator_intents`` before stage work; map actions to loop control."""
+        from python.helpers.apply_operator_intents import apply_operator_intents
+        from python.helpers.operator_intent_registry import peek_intents
+        from python.helpers.realtime_pipeline_emit import emit_job_completed
+
+        cid = self.loop_data.pipeline_correlation_id
+        last = getattr(self.loop_data, "pipeline_last_stage_result", None)
+        if not cid or not isinstance(cid, str):
+            return "proceed"
+
+        while True:
+            ctrl = await apply_operator_intents(None, cid, stage_id, last)
+            await self._emit_pipeline_execution_decision(stage_id, ctrl)
+            action = str(ctrl.get("action", "continue"))
+
+            if action == "cancel":
+                self.loop_data.pipeline_cancelled = True
+                await emit_job_completed(self.loop_data, failed=True)
+                return "exit_monologue"
+            if action == "retry":
+                self.loop_data.iteration = max(-1, self.loop_data.iteration - 2)
+                return "retry"
+            if action == "skip":
+                self.loop_data.pipeline_last_stage_result = {
+                    "skipped": True,
+                    "stage": stage_id,
+                }
+                return "skip_body"
+            if action == "force":
+                self.loop_data.pipeline_bypass_validation = True
+                return "proceed"
+            if action == "pause":
+                while cid and not peek_intents(cid):
+                    await asyncio.sleep(0.15)
+                    await self.handle_intervention()
+                last = getattr(self.loop_data, "pipeline_last_stage_result", None)
+                continue
+            return "proceed"
 
     async def prepare_prompt(self, loop_data: LoopData) -> list[BaseMessage]:
         self.context.log.set_progress("Building prompt")
@@ -911,6 +1005,7 @@ class Agent:
                         "tool_execute_before",
                         tool_args=tool_args or {},
                         tool_name=tool_name,
+                        loop_data=self.loop_data,
                     )
 
                     response = await tool.execute(**tool_args)
@@ -918,7 +1013,10 @@ class Agent:
 
                     # Allow extensions to postprocess tool response
                     await self.call_extensions(
-                        "tool_execute_after", response=response, tool_name=tool_name
+                        "tool_execute_after",
+                        response=response,
+                        tool_name=tool_name,
+                        loop_data=self.loop_data,
                     )
 
                     await tool.after_execution(response)

@@ -483,6 +483,44 @@ class WebSocketHandler(ABC):
             correlation_id=correlation_id,
         )
 
+    async def emit_realtime_to(
+        self,
+        sid: str,
+        event_type: str,
+        envelope: dict[str, Any],
+        *,
+        correlation_id: str | None = None,
+    ) -> None:
+        """Emit a normalized realtime v1 envelope (no legacy handler wrapper)."""
+        await self.manager.emit_to(
+            self.namespace,
+            sid,
+            event_type,
+            envelope,
+            handler_id=self.identifier,
+            correlation_id=correlation_id,
+            envelope_format="realtime_v1",
+        )
+
+    async def broadcast_realtime(
+        self,
+        event_type: str,
+        envelope: dict[str, Any],
+        *,
+        exclude_sids: str | Iterable[str] | None = None,
+        correlation_id: str | None = None,
+    ) -> None:
+        """Broadcast a normalized realtime v1 envelope to all connections in this namespace."""
+        await self.manager.broadcast(
+            self.namespace,
+            event_type,
+            envelope,
+            exclude_sids=exclude_sids,
+            handler_id=self.identifier,
+            correlation_id=correlation_id,
+            envelope_format="realtime_v1",
+        )
+
     # ------------------------------------------------------------------
     # Convenience wrappers for standardized result helpers
     # ------------------------------------------------------------------
